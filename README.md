@@ -359,16 +359,51 @@ The buyer first receives WAF's native HTTP 402 payment requirements, signs the t
 - Buyer repository: [`bytePro05541/local-a2a-commerce-poc`](https://github.com/bytePro05541/local-a2a-commerce-poc/tree/main)
 - Buyer EVM setup: [Test wallet setup](https://github.com/bytePro05541/local-a2a-commerce-poc/tree/main#test-wallet-setup)
 
-### Traffic Generator
+### Companion buyer live test
 
-A traffic generator is included for testing and demos. It sends real HTTP traffic with actual on-chain x402 payments. See [`scripts/README.md`](scripts/README.md) for setup and usage.
+The companion buyer is the fork-specific end-to-end test client. From the
+buyer repository, inspect the native WAF payment requirement without signing
+or paying:
 
 ```bash
-npx tsx scripts/traffic-gen.ts                # one-shot playlist (18 requests)
+npm run x402:inspect
+```
+
+After completing the buyer's test-wallet setup and funding checks, exercise
+the Base Sepolia payment flow:
+
+```bash
+npm run x402:live-test
+```
+
+The live test requests the configured seller resource, evaluates the returned
+payment requirement, signs through the buyer's local EVM wallet, retries with
+the x402 payment authorization, and reports the protected response and any
+settlement metadata returned by the seller.
+
+### Inherited AWS traffic generator
+
+The repository also retains the upstream AWS sample's
+[`scripts/traffic-gen.ts`](scripts/traffic-gen.ts). Unlike the companion buyer
+live test, this tool generates a playlist of mixed human and simulated bot
+traffic across multiple routes for dashboards, rule testing, and demos. Its
+implementation is unchanged from `upstream/main`.
+
+It can run without payments to exercise native 402 responses, or use a CDP
+Server Wallet to submit actual Base Sepolia test payments. See
+[`scripts/README.md`](scripts/README.md) for its separate setup and credential
+requirements.
+
+```bash
+npx tsx scripts/traffic-gen.ts --no-pay       # mixed traffic; no payments
+npx tsx scripts/traffic-gen.ts                # one-shot playlist with payments
 npx tsx scripts/traffic-gen.ts --duration 15  # continuous mode (15 min, sinusoidal trends)
 ```
 
 ![Traffic Generator](.operations/traffic-generator.png)
+
+*This is an unchanged upstream screenshot of the inherited traffic generator,
+not the companion buyer application's native WAF live test.*
 
 ### Development
 
