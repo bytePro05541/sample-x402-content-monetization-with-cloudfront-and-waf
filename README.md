@@ -1,4 +1,24 @@
-# sample-x402-content-monetization-with-cloudfront-and-waf
+# Native AWS WAF x402 Content Monetization
+
+> An experimental fork maintained by
+> [`bytePro05541`](https://github.com/bytePro05541) that adapts the AWS sample
+> from custom Lambda@Edge payment enforcement to the native AWS WAF
+> `MONETIZE` action.
+
+This seller stack works with the separately maintained
+[`bytePro05541/local-a2a-commerce-poc`](https://github.com/bytePro05541/local-a2a-commerce-poc/tree/main)
+buyer to demonstrate an end-to-end x402 request, test-USDC payment, protected
+content response, and native AWS WAF settlement record on Base Sepolia.
+
+## What this fork demonstrates
+
+- Native AWS WAF `Allow`, `Block`, and `Monetize` actions generated from ordered route policies stored in SSM Parameter Store.
+- `MonetizationConfig` with a public publisher wallet, a `$0.001` USDC base price, and per-rule price multipliers.
+- Base Sepolia test mode with test USDC and native HTTP 402 payment handling at the CloudFront edge.
+- Pricing by AWS WAF Bot Control verification labels, including the distinction between verified agents and simulated, unverified `User-Agent` traffic.
+- Native WAF settlement-record queries and independent transaction verification on the Base Sepolia explorer.
+- A companion buyer application with its own EVM test-wallet setup and x402 payment flow.
+- Deployment compatibility fixes for the sample S3 origin and AWS accounts with limited Lambda concurrency.
 
 ## About this fork
 
@@ -6,7 +26,9 @@ This repository is a fork of the AWS-owned sample
 [`aws-samples/sample-x402-content-monetization-with-cloudfront-and-waf`](https://github.com/aws-samples/sample-x402-content-monetization-with-cloudfront-and-waf).
 AWS retains ownership, original authorship, copyright, licensing, and attribution for the upstream sample. The fork maintainer does not claim authorship of the original AWS work.
 
-This fork contains experimental modifications that migrate route enforcement to the native AWS WAF `MONETIZE` action. It is configured by default for Base Sepolia testnet and test USDC. Traffic-generation scripts simulate AI bot `User-Agent` values; AWS WAF can identify those names while still classifying requests as unverified because a user agent alone does not prove bot identity.
+The native-WAF adaptation, deployment fixes, tests, and fork-specific documentation described below are maintained by `bytePro05541`. They build on the original AWS architecture and do not represent the original sample as the fork maintainer's work.
+
+This fork is configured by default for Base Sepolia testnet and test USDC. Traffic-generation scripts simulate AI bot `User-Agent` values; AWS WAF can identify those names while still classifying requests as unverified because a user agent alone does not prove bot identity.
 
 This fork is for testing, learning, and demonstration. It has not been production hardened or independently security reviewed. Review pricing, IAM, logging, origin behavior, wallet custody, AWS costs, and mainnet configuration before considering production use.
 
@@ -16,7 +38,7 @@ The upstream `LICENSE`, contribution guidance, code of conduct, sample content, 
 
 ## Changes in this fork
 
-Relative to `upstream/main`, the current working tree:
+Compared with `upstream/main` at commit `cc867e0`, this fork:
 
 - Adds `MonetizationConfig` to the dynamically managed WAF rule group, using a `$0.001` USDC base price and selecting Base Sepolia `TEST` or Base `REAL` from the existing `Network` parameter.
 - Translates paid route policies into native terminating WAF `Monetize` actions, free policies into `Allow`, and blocked policies into `Block`.
@@ -33,10 +55,6 @@ No sample content routes or upstream license terms are replaced by these changes
 Monetize your content with one-click deployment. This solution uses the [x402 payment protocol](https://x402.org) to charge AI agents and bots for accessing your content — payments in USDC stablecoins on the Base blockchain, enforced at the AWS edge.
 
 Deploy a single SAM stack and get: an Amazon CloudFront distribution with sample content, AWS WAF Bot Control and native x402 monetization, a visual route config editor, native WAF payment logs and analytics, and content in Amazon S3. Route configuration lives in AWS Systems Manager (SSM) Parameter Store.
-
-![CloudWatch Dashboard](.operations/cloudwatch-dashboard.png)
-
-> The screenshot above is an unchanged upstream asset for the original Lambda@Edge dashboard. When `EnableLegacyLambdaEdge=false`, final native settlement records come from the AWS WAF revenue APIs rather than the legacy Lambda settlement log queries used by that dashboard.
 
 ## How It Works
 
@@ -148,6 +166,36 @@ The route synchronizer reads the JSON configuration from SSM Parameter Store and
 
 For example, a route price of `"0.030"` uses multiplier `30` against the `$0.001` base price. AWS WAF performs the native 402 challenge, payment verification, origin fetch, and settlement flow. The upstream Lambda@Edge payment resources remain available only as an optional migration fallback.
 
+## Native WAF results
+
+The following screenshots are from a deployed Base Sepolia test configuration
+of this fork. The traffic generator supplies simulated AI bot `User-Agent`
+values, so WAF recognizes the bot names and categories but correctly reports
+the traffic as unverified. Request totals are illustrative test traffic, not
+production usage.
+
+### AI traffic classification
+
+![AWS WAF AI traffic analysis showing simulated agents classified as unverified](.operations/native-waf-ai-traffic-analysis.png)
+
+*AWS WAF Bot Control groups the generated requests by apparent bot name,
+organization, and AI category while retaining the unverified classification.*
+
+### Monetized content paths
+
+![AWS WAF top paths showing API and article content configured for monetization](.operations/native-waf-top-paths.png)
+
+*The native analysis view identifies the protected `/api` and `/articles`
+content zones and exposes the console action for configuring monetization.*
+
+### Native price multiplier rule
+
+![AWS WAF rule showing an unverified-bot label and Base Sepolia price multiplier](.operations/native-waf-price-multiplier.png)
+
+*This generated route policy matches the Bot Control unverified label and
+applies multiplier `30` to the `$0.001` Base Sepolia base price, producing a
+test price of `$0.03` USDC for the matching request.*
+
 ## Route Configuration
 
 Routes use glob patterns and condition-based access policies. The config is stored in SSM Parameter Store and can be updated without redeployment — use the visual editor or the CLI.
@@ -192,9 +240,17 @@ Changes propagate to WAF within seconds via EventBridge. A scheduled sync runs e
 
 AWS WAF includes the [AI Activity Dashboard](https://aws.amazon.com/about-aws/whats-new/2026/02/aws-waf-ai-activity-dashboard/). It provides visibility into AI bot traffic trends, showing which AI bots are accessing your content, request volumes over time, and category breakdowns — helping you make informed pricing decisions.
 
-## Legacy Facilitator Selection
+## Optional legacy Lambda@Edge fallback
 
-These settings are used only when `EnableLegacyLambdaEdge=true` during a staged migration. Native AWS WAF monetization manages payment verification and settlement without these Lambda@Edge handlers.
+Native AWS WAF monetization is the default in this fork and manages payment
+verification and settlement without the upstream Lambda@Edge handlers. Set
+`EnableLegacyLambdaEdge=true` only when deliberately testing the original
+custom flow during a staged migration.
+
+<details>
+<summary>Legacy facilitator settings and dashboard</summary>
+
+The following settings apply only to the optional legacy Lambda@Edge flow.
 
 | FacilitatorType | Service | Auth Required | Networks |
 |---|---|---|---|
@@ -204,6 +260,14 @@ These settings are used only when `EnableLegacyLambdaEdge=true` during a staged 
 The facilitator handles payment verification and on-chain settlement. The `x402.org` facilitator is testnet-only — use `cdp` for mainnet deployments. See the [x402 network support](https://www.x402.org/) docs for details.
 
 > **Third-party facilitators:** The x402 ecosystem includes additional facilitators beyond the two built-in options. Browse the full list at [x402.org/ecosystem](https://www.x402.org/ecosystem?filter=facilitators). Third-party facilitators may require additional changes (e.g., authentication) that are not yet supported — contributions are welcome!
+
+![Upstream Lambda@Edge CloudWatch dashboard](.operations/cloudwatch-dashboard.png)
+
+The dashboard screenshot is an unchanged upstream asset for the original
+Lambda@Edge settlement-log flow. With `EnableLegacyLambdaEdge=false`, query
+native settlement records through AWS WAF as documented below.
+
+</details>
 
 ## Getting Started
 
@@ -217,7 +281,6 @@ The facilitator handles payment verification and on-chain settlement. The `x402.
 ### Deploy
 
 ```bash
-cp .env.example .env # Only if you plan to run the optional local buyer/traffic script
 npm ci
 PATH="$PWD/node_modules/.bin:$PATH" sam build
 sam validate --lint --region us-east-1
@@ -236,7 +299,6 @@ sam deploy \
   --parameter-overrides \
     PayToAddress=<YOUR_PUBLIC_EVM_WALLET_ADDRESS> \
     Network=eip155:84532 \
-    FacilitatorType=x402.org \
     EnableLegacyLambdaEdge=false \
   --confirm-changeset
 ```
@@ -250,7 +312,7 @@ SAM will prompt for these parameters:
 | `PayToAddress` | Your Ethereum wallet address (receives USDC) | (required) |
 | `Network` | `eip155:84532` (Base Sepolia testnet) or `eip155:8453` (Base mainnet) | `eip155:84532` |
 | `EnableLegacyLambdaEdge` | Keep the original custom verifier/settler attached temporarily during migration | `false` |
-| `FacilitatorType` | `x402.org` (free, no auth, testnet only) or `cdp` (requires CDP API key, testnet + mainnet) | `x402.org` |
+| `FacilitatorType` | Legacy Lambda@Edge facilitator; ignored by the native WAF payment path | `x402.org` |
 | `RouteConfigJson` | Pricing configuration JSON (see above) | Default config |
 | `OriginDomainName` | Custom origin domain (empty = sample S3 origin) | `""` |
 | `CdpApiKeyName` | CDP API key name (only when FacilitatorType is `cdp`) | `""` |
@@ -259,7 +321,7 @@ SAM will prompt for these parameters:
 Stack outputs include:
 - **CloudFront URL** — your payment-gated content
 - **Editor URL** — visual route config editor at `/editor/index.html`
-- **Dashboard URL** — CloudWatch revenue dashboard
+- **Dashboard URL** — inherited CloudWatch dashboard for the optional legacy Lambda@Edge flow
 
 ### Query native WAF settlement records
 
